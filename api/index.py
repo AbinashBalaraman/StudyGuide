@@ -1,50 +1,67 @@
-from flask import Flask, request, jsonify
-import google.generativeai as genai
-from flask_cors import CORS
+"""Shared Flask application for local development and Vercel."""
 import os
+from pathlib import Path
 
-app = Flask(__name__)
-CORS(app)
-api_key = os.environ.get("GEMINI_API_KEY")
+from flask import Flask, jsonify, request
 
-if not api_key:
-    raise ValueError("GEMINI_API_KEY environment variable not set")
-genai.configure(api_key=api_key)
+PUBLIC = Path(__file__).resolve().parents[1] / "public"
+MAX_INPUT = 16000
 
-model =  genai.GenerativeModel('gemini-2.0-flash-lite')
 
-def generate_study_questions(input_text):
-    prompt = f"""You are an expert AI research assistant and educational content creator. Your primary function is to generate comprehensive, detailed, and well-structured study notes on any given topic, suitable for individuals preparing for competitive examinations or seeking a thorough understanding of the subject.The user has requested in-depth information on the topic: "{input_text}".Your task is to:
-1.  **Deconstruct the Topic:** Identify the core concepts, sub-topics, and essential facets related to "{input_text}".
-2.  **Retrieve Key Information:** From your knowledge base, gather all significant facts, definitions, principles, theories, processes, examples, applications, key figures/contributors, historical context (if applicable), current status/relevance (if applicable), and important classifications or typologies.
-3.  **Structure for Clarity:** Organize the information logically using clear main headings and subheadings relevant to the topic. The structure should facilitate learning and retention.
-4.  **Detail and Depth:** For each key piece of information, provide sufficient detail. Avoid superficial statements. Explain concepts, elaborate on significance, and provide context.
-    *   If listing items (e.g., types, components, steps, examples, contributors), ensure the list is as comprehensive as possible and provide brief relevant details for each item.
-    *   If discussing processes or theories, outline them clearly.
-    *   If discussing historical events or figures (even outside of history-specific topics), include relevant dates, outcomes, and impacts.
-5.  **Presentation:** Present the information using itemized lists (bullet points or numbered lists) extensively under each heading and subheading. Use clear, concise, and precise language.Essentially, imagine you are creating the core content for a detailed chapter in a high-quality textbook or an exhaustive study guide on "{input_text}". The output should be factual, well-organized, and cover the topic from multiple relevant angles to provide a holistic understanding.Consider these general categories as a starting point, adapting them as necessary based on the nature of "{input_text}":
-*   **Introduction / Definition / Overview:** What is "{input_text}"? Its fundamental nature and scope.
-*   **Key Concepts / Principles / Theories:** Core ideas and theoretical underpinnings.
-*   **Components / Types / Classifications:** How is "{input_text}" broken down or categorized?
-*   **Processes / Mechanisms / How it Works:** If applicable, the steps or workings involved.
-*   **Historical Development / Evolution (if applicable):** How has "{input_text}" changed or developed over time? Key milestones.
-*   **Important Figures / Contributors / Organizations:** Who are the key individuals or groups associated with "{input_text}"? Their contributions.
-*   **Applications / Uses / Importance / Significance:** Why does "{input_text}" matter? Where is it used or seen? What is its impact?
-*   **Advantages & Disadvantages / Strengths & Weaknesses / Pros & Cons (if applicable):** A balanced view.
-*   **Current Trends / Future Outlook / Challenges (if applicable):**
-*   **Related Concepts / Comparisons with Similar Topics (if useful for clarity):**"""
-    try:
-        response = model.generate_content(prompt)
-        return response.text
-    except Exception as e:
-        return f"Error generating questions: {str(e)}"    
-@app.route('/api/generate_questions', methods=['POST'])
-def generate_questions():
-    try:
-       data = request.get_json()
-       input_text = data ['inputText']
-       questions = generate_study_questions(input_text)
-       return jsonify({"questions": questions})    
-    except Exception as e:
-       print(f'error in generate_questions: {str(e)}')
-       return jsonify({"error": "An error occurred while generating questions."}), 500
+class NotConfigured(Exception):
+    """The operator has not configured a generation provider."""
+
+
+def generate_guide(topic):
+    key = os.getenv("GEMINI_API_KEY")
+    model = os.getenv("GEMINI_MODEL")
+    if not key or not model:
+        raise NotConfigured()
+    from google import genai
+
+    prompt = (
+        "Create a factual, structured study guide for the learner's topic or notes. "
+        "Use Markdown headings and bullet lists. Include definitions, examples, "
+        "and review questions with short answers. Do not return HTML. "
+        "Do not invent sources or imply that live information was verified.\n\n"
+        "Learner's topic or notes:\n" + topic
+    )
+    with genai.Client(api_key=key) as client:
+        result = client.models.generate_content(model=model, contents=prompt)
+    return result.text
+
+
+def create_app(generator=None):
+    application = Flask(__name__, static_folder=str(PUBLIC), static_url_path="")
+    application.config["MAX_CONTENT_LENGTH"] = 100000
+    generator = generator if generator is not None else generate_guide
+
+    @application.get("/")
+    def home():
+        return application.send_static_file("index.html")
+
+    @application.errorhandler(413)
+    def too_large(_err):
+        return jsonify(error="Request too large."), 413
+
+    @application.post("/api/generate_questions")
+    def generate():
+        body = request.get_json(silent=True)
+        topic = body.get("inputText") if isinstance(body, dict) else None
+        if not isinstance(topic, str) or not topic.strip() or len(topic) > MAX_INPUT:
+            return jsonify(error=f"Enter a topic or notes (1–{MAX_INPUT:,} characters)."), 400
+        try:
+            guide = generator(topic.strip())
+        except NotConfigured:
+            return jsonify(error="The study-guide provider is not configured."), 503
+        except Exception:
+            # Never send provider diagnostics, keys, or submitted notes back in errors.
+            return jsonify(error="The study-guide provider could not complete this request."), 502
+        if not isinstance(guide, str) or not guide.strip():
+            return jsonify(error="The provider did not return a study guide."), 502
+        return jsonify(questions=guide.strip())
+
+    return application
+
+
+app = create_app()
