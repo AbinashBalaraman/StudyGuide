@@ -1,48 +1,30 @@
-# SpeedFacts — AI Study Materials Generator
+# SpeedFacts — AI study guides
 
-## Overview
-SpeedFacts is a full-stack, AI-powered web application designed to automatically generate comprehensive PDF study guides. By leveraging Google's Gemini API, the platform dynamically synthesizes input data into structured, readable study materials featuring real-time content generation and seamless export capabilities.
+Turn a topic or source notes into a structured study guide using Gemini. Review the headings and bullet points in your browser, then use **Download as PDF**. The PDF uses the displayed guide, not a second model request. If the optional PDF libraries are unavailable, the browser print dialog offers **Save as PDF**.
 
-## Architecture & Technology Stack
-*   **Backend Framework**: Python, Flask
-*   **AI Integration**: Google Gemini API
-*   **Frontend**: Vanilla JavaScript, HTML5, CSS3, Bootstrap
-*   **Document Processing**: Dynamic PDF Generation
+## Run locally
 
-## Core Features
-*   **Automated Synthesis**: Deep text analysis and summarization using advanced LLMs via the Gemini API.
-*   **Structured Output**: Generates hierarchical, clearly formatted study guides instantly.
-*   **Real-Time Generation**: Streamed or immediate content generation for rapid study material creation.
-*   **PDF Export**: Built-in functionality resolving HTML/CSS to standardized PDF layouts for offline use.
+Use Python 3.10 or newer:
 
-## Setup and Installation
+```sh
+python -m venv .venv
+. .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+python -m pip install -r requirements.txt
+python app.py
+```
 
-### Prerequisites
-*   Python 3.8+
-*   Google Gemini API Key
+Open http://127.0.0.1:5000. For real generation, set **GEMINI_API_KEY** and **GEMINI_MODEL** (a text-generation model enabled on your account) in the process environment or a local untracked `.env` file before starting the server. These belong on the server only. Generating sends the submitted topic/notes to Google and is subject to that provider’s terms, quotas, and charges. The page itself can start without a key and will show a setup error instead of a fabricated guide.
 
-### Installation
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/AbinashBalaraman/StudyGuide.git
-   cd StudyGuide
-   ```
-2. Install Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-3. Set your environment variables (create a `.env` file):
-   ```env
-   GEMINI_API_KEY=your_api_key_here
-   FLASK_ENV=development
-   ```
-4. Run the Flask development server:
-   ```bash
-   python app.py
-   ```
+## Serverless entry point
 
-## Usage
-Navigate to `http://127.0.0.1:5000` via your web browser. Input the subjects or source texts required, and the application will interact with the Gemini API to format and render your study materials, which can then be exported directly as PDF files.
+The existing Vercel configuration serves `public/` and `api/index.py:app`. Configure the same two environment variables in the deployment's private settings. No deployment is required for local use.
 
-## License
-Provided for portfolio demonstration and educational purposes.
+## Checks
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The tests inject a fixed response instead of contacting Gemini. A successful mock test is not a live provider check.
+
+Optional browser acceptance: install Playwright and its Chromium plus the `pdfinfo` utility, then run `python tests/browser_smoke.py`. `CHROMIUM_BIN` and `APP_PYTHON` can point to an existing Chromium executable and app virtualenv Python. This test loads the two public PDF-library assets, generates two synthetic guides, and inspects the downloaded PDF page count; it never calls Gemini.

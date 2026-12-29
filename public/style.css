@@ -87,3 +87,9 @@ h1{
 .markdown-content em {
     font-style: italic;
 }
+@media print {
+  body, .container, #output-text { background: white !important; color: black !important; max-width: none; margin: 0; border: 0; }
+  .robo, .container > h1, .container > p, .container > div:not(:has(#output-text)), label[for="output-text"] { display: none !important; }
+  #output-text { height: auto !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; }
+  #output-text h2, #output-text h3 { break-after: avoid; }
+}
